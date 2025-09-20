@@ -1,0 +1,636 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  StyleSheet,
+  View,
+  Text,
+  TouchableOpacity,
+  TextInput,
+  ScrollView,
+  Image,
+  ActivityIndicator,
+  SafeAreaView,
+  StatusBar,
+  KeyboardAvoidingView,
+  Platform,
+  Linking,
+} from 'react-native';
+
+// --- Gemini API Configuration ---
+// In a real app, this should not be hardcoded. Use a config file or environment variables.
+const API_KEY = ""; // This will be handled by the execution environment.
+const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${API_KEY}`;
+
+/**
+ * A reusable function to call the Gemini API.
+ * @param {string} userQuery The user's prompt.
+ * @param {string} systemPrompt The system instruction to guide the model.
+ * @param {boolean} useGrounding Whether to enable Google Search grounding.
+ * @returns {Promise<string>} The generated text from the model.
+ */
+async function callGemini(userQuery, systemPrompt, useGrounding = false) {
+  const payload = {
+    contents: [{ parts: [{ text: userQuery }] }],
+    systemInstruction: {
+      parts: [{ text: systemPrompt }]
+    },
+  };
+
+  if (useGrounding) {
+    payload.tools = [{ "google_search": {} }];
+  }
+
+  try {
+    const response = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      console.error("API Error Response:", errorBody);
+      return `Error: ${response.status}. I'm having trouble connecting to the AI service. Please check your connection or try again later.`;
+    }
+
+    const result = await response.json();
+    const candidate = result.candidates?.[0];
+
+    if (candidate && candidate.content?.parts?.[0]?.text) {
+      return candidate.content.parts[0].text;
+    } else {
+      console.error("Unexpected API response structure:", JSON.stringify(result, null, 2));
+      return "Sorry, I couldn't get a valid response. Please try again.";
+    }
+
+  } catch (error) {
+    console.error("Fetch Error:", error);
+    return "Sorry, there was a problem connecting to the AI service. Please check your internet connection.";
+  }
+}
+
+// --- Component: SplashScreen ---
+const SplashScreen = () => (
+  <View style={[styles.screen, styles.splashContainer]}>
+    <Image source={{ uri: 'https://placehold.co/400x900/E0F2FE/3B82F6?text=Hydrate+AI' }} style={styles.splashBg} />
+    <View style={styles.splashContent}>
+      <View style={styles.logoContainer}>
+        <Text style={styles.logoText}>Hydrate AI</Text>
+      </View>
+      <Text style={styles.tagline}>It's Good Water</Text>
+      <Text style={styles.tagline}>It's Good Life</Text>
+    </View>
+  </View>
+);
+
+// --- Component: HomeScreen ---
+const HomeScreen = ({ navigate }) => (
+  <View style={styles.screen}>
+    <Text style={styles.title}>Welcome to Hydrate AI</Text>
+    <Text style={styles.subtitle}>Choose an option to get started.</Text>
+    <TouchableOpacity style={styles.button} onPress={() => navigate('waterCheck')}>
+      <Text style={styles.buttonText}>WATER CHECK</Text>
+    </TouchableOpacity>
+    <TouchableOpacity style={styles.button} onPress={() => navigate('askAI')}>
+      <Text style={styles.buttonText}>ASK HYDRATE AI</Text>
+    </TouchableOpacity>
+    <TouchableOpacity style={styles.button} onPress={() => navigate('teachChild')}>
+      <Text style={styles.buttonText}>TEACH A CHILD</Text>
+    </TouchableOpacity>
+    <TouchableOpacity style={[styles.button, styles.greenButton]} onPress={() => navigate('localResources')}>
+      <Text style={styles.buttonText}>LOCAL RESOURCES & SOLUTIONS</Text>
+    </TouchableOpacity>
+    <TouchableOpacity style={[styles.button, styles.lightButton]} onPress={() => navigate('faq')}>
+      <Text style={styles.lightButtonText}>NEED HELP?</Text>
+    </TouchableOpacity>
+  </View>
+);
+
+// --- Component: WaterCheckScreen ---
+const WaterCheckScreen = ({ navigate }) => {
+    const [isAnalyzing, setIsAnalyzing] = useState(false);
+    const [resultsVisible, setResultsVisible] = useState(false);
+    const [explanation, setExplanation] = useState('');
+    const [isExplaining, setIsExplaining] = useState(false);
+
+    const handleAnalyze = () => {
+        setIsAnalyzing(true);
+        setResultsVisible(false);
+        setExplanation('');
+        setTimeout(() => {
+            setIsAnalyzing(false);
+            setResultsVisible(true);
+        }, 2000);
+    };
+
+    const handleExplain = async () => {
+        setIsExplaining(true);
+        const prompt = "My water analysis shows an 85% safety rating, and the pH is slightly alkaline. I am in Nigeria. In simple terms (under 100 words), what could this mean? What are common causes for alkaline water in this region, and what are the next steps I should consider?";
+        const systemPrompt = "You are a water quality expert providing simple, actionable advice.";
+        const result = await callGemini(prompt, systemPrompt, true);
+        setExplanation(result);
+        setIsExplaining(false);
+    };
+    
+    return (
+        <ScrollView contentContainerStyle={styles.screen}>
+            <TouchableOpacity onPress={() => navigate('home')} style={styles.backButton}><Text style={styles.backButtonText}>← Home</Text></TouchableOpacity>
+            <Text style={styles.title}>Water Check</Text>
+            <View style={styles.card}>
+                {!resultsVisible && !isAnalyzing && (
+                    <TouchableOpacity style={styles.button} onPress={handleAnalyze}>
+                        <Text style={styles.buttonText}>Analyze Water</Text>
+                    </TouchableOpacity>
+                )}
+                {isAnalyzing && <ActivityIndicator size="large" color="#3B82F6" />}
+                {resultsVisible && (
+                     <View style={styles.resultsContainer}>
+                        <Text style={styles.resultsPercentage}>85%</Text>
+                        <Text style={styles.resultsText}>Water is Safe</Text>
+                        <Text style={styles.resultsSubtext}>Your pH is slightly alkaline. This may cause corrosion in pipes.</Text>
+                        <TouchableOpacity style={[styles.button, styles.purpleButton]} onPress={handleExplain} disabled={isExplaining}>
+                           {isExplaining ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>✨ Explain Results with AI</Text>}
+                        </TouchableOpacity>
+                     </View>
+                )}
+                {explanation !== '' && (
+                    <View style={styles.explanationBox}>
+                        <Text>{explanation}</Text>
+                    </View>
+                )}
+            </View>
+             <View style={styles.disclaimerBox}>
+                <Text style={styles.disclaimerText}>
+                    This feature is a prototype. In a real app, this would use your phone's camera to analyze a physical water test strip. For an accurate reading, always use a professional test kit.
+                </Text>
+            </View>
+        </ScrollView>
+    );
+};
+
+// --- Component: AskAIScreen ---
+const AskAIScreen = ({ navigate }) => {
+    const [messages, setMessages] = useState([{ text: 'Hello! How can I help you with water safety today?', sender: 'ai' }]);
+    const [input, setInput] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
+    const scrollViewRef = useRef();
+
+    const handleSend = async () => {
+        if (input.trim() === '' || isLoading) return;
+        const userMessage = { text: input, sender: 'user' };
+        setMessages(prev => [...prev, userMessage]);
+        setInput('');
+        setIsLoading(true);
+
+        const systemPrompt = "You are Hydrate AI, a friendly and knowledgeable assistant from Nigeria, specializing in water quality, safety, and conservation. Provide concise, helpful, and easy-to-understand answers. When relevant, relate your answers to a Nigerian context.";
+        const aiResponse = await callGemini(input, systemPrompt, true);
+        
+        setMessages(prev => [...prev, { text: aiResponse, sender: 'ai' }]);
+        setIsLoading(false);
+    };
+    
+    useEffect(() => {
+        scrollViewRef.current.scrollToEnd({ animated: true });
+    }, [messages]);
+
+    return (
+         <KeyboardAvoidingView 
+            behavior={Platform.OS === "ios" ? "padding" : "height"} 
+            style={{flex: 1}}
+            keyboardVerticalOffset={90}
+        >
+            <View style={{flex: 1, padding: 10, paddingTop: 50}}>
+                <TouchableOpacity onPress={() => navigate('home')} style={styles.backButton}><Text style={styles.backButtonText}>← Home</Text></TouchableOpacity>
+                <Text style={styles.title}>Ask Hydrate AI</Text>
+                <ScrollView ref={scrollViewRef} style={styles.chatContainer}>
+                    {messages.map((msg, index) => (
+                        <View key={index} style={[styles.chatBubble, msg.sender === 'user' ? styles.userBubble : styles.aiBubble]}>
+                            <Text style={msg.sender === 'user' ? styles.userBubbleText : styles.aiBubbleText}>{msg.text}</Text>
+                        </View>
+                    ))}
+                    {isLoading && <ActivityIndicator style={{alignSelf: 'flex-start', margin: 10}} color="#3B82F6" />}
+                </ScrollView>
+                <View style={styles.inputContainer}>
+                    <TextInput
+                        style={styles.textInput}
+                        value={input}
+                        onChangeText={setInput}
+                        placeholder="Ask about water safety..."
+                        onSubmitEditing={handleSend}
+                    />
+                    <TouchableOpacity style={styles.sendButton} onPress={handleSend} disabled={isLoading}>
+                        <Text style={styles.sendButtonText}>Send</Text>
+                    </TouchableOpacity>
+                </View>
+            </View>
+        </KeyboardAvoidingView>
+    );
+};
+
+
+// --- Component: TeachChildScreen ---
+const TeachChildScreen = ({ navigate }) => {
+    const [story, setStory] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
+
+    const generateStory = async () => {
+        setIsLoading(true);
+        setStory('');
+        const prompt = "Write a very short and simple story (under 150 words) for a 6-year-old child in Nigeria. The story should be about a friendly water drop named 'Didi' and why it's important for kids to drink clean water to stay healthy and strong.";
+        const systemPrompt = "You are a creative storyteller for young children.";
+        const result = await callGemini(prompt, systemPrompt);
+        setStory(result);
+        setIsLoading(false);
+    };
+
+    return (
+        <ScrollView contentContainerStyle={styles.screen}>
+            <TouchableOpacity onPress={() => navigate('home')} style={styles.backButton}><Text style={styles.backButtonText}>← Home</Text></TouchableOpacity>
+            <Text style={styles.title}>Teach a Child</Text>
+            <View style={styles.card}>
+                <Image source={{ uri: 'https://placehold.co/300x150/E0F2FE/3B82F6?text=Illustration' }} style={styles.cardImage}/>
+                <Text style={styles.cardText}>Educate children about clean water in a fun way.</Text>
+                <TouchableOpacity style={[styles.button, styles.greenButton]} onPress={generateStory} disabled={isLoading}>
+                    {isLoading ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>✨ Generate a Water Story</Text>}
+                </TouchableOpacity>
+                {story !== '' && <View style={styles.storyBox}><Text>{story}</Text></View>}
+            </View>
+        </ScrollView>
+    );
+};
+
+// --- Component: LocalResourcesScreen ---
+const LocalResourcesScreen = ({ navigate }) => {
+    const [materials, setMaterials] = useState('');
+    const [filterPlan, setFilterPlan] = useState('');
+    const [isGeneratingPlan, setIsGeneratingPlan] = useState(false);
+    const [state, setState] = useState('');
+    const [news, setNews] = useState('');
+    const [isFindingNews, setIsFindingNews] = useState(false);
+    
+    const handleGeneratePlan = async () => {
+        if(materials.trim() === '') return;
+        setIsGeneratingPlan(true);
+        const prompt = `Based on these available materials: "${materials}", generate simple, step-by-step instructions to build a DIY water filter. The instructions should be easy for someone in Nigeria to follow. Keep it under 200 words and add a safety warning.`;
+        const systemPrompt = "You are a practical engineer providing simple, safe DIY instructions for water filtration, emphasizing that this is for non-potable uses unless the water is boiled afterwards.";
+        const result = await callGemini(prompt, systemPrompt);
+        setFilterPlan(result);
+        setIsGeneratingPlan(false);
+    };
+    
+    const handleFindNews = async () => {
+        if(state.trim() === '') return;
+        setIsFindingNews(true);
+        const prompt = `Find the latest news (from the last month) regarding water quality, water supply, or water-related projects in ${state} state, Nigeria. Summarize the key points in a brief list.`;
+        const systemPrompt = "You are a helpful news assistant summarizing local information accurately.";
+        const result = await callGemini(prompt, systemPrompt, true);
+        setNews(result);
+        setIsFindingNews(false);
+    };
+
+    return (
+        <ScrollView contentContainerStyle={styles.screen}>
+             <TouchableOpacity onPress={() => navigate('home')} style={styles.backButton}><Text style={styles.backButtonText}>← Home</Text></TouchableOpacity>
+            <Text style={styles.title}>Local Resources</Text>
+
+            <View style={styles.card}>
+                <Text style={styles.cardTitle}>DIY Water Filter Guide</Text>
+                <TextInput style={styles.textInput} placeholder="e.g., plastic bottle, sand" value={materials} onChangeText={setMaterials} />
+                <TouchableOpacity style={[styles.button, styles.greenButton]} onPress={handleGeneratePlan} disabled={isGeneratingPlan}>
+                    {isGeneratingPlan ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Generate Plan</Text>}
+                </TouchableOpacity>
+                {filterPlan !== '' && <View style={styles.storyBox}><Text>{filterPlan}</Text></View>}
+            </View>
+
+            <View style={styles.card}>
+                <Text style={styles.cardTitle}>Local Water News</Text>
+                <TextInput style={styles.textInput} placeholder="e.g., Lagos" value={state} onChangeText={setState} />
+                <TouchableOpacity style={[styles.button, styles.greenButton]} onPress={handleFindNews} disabled={isFindingNews}>
+                    {isFindingNews ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Find News</Text>}
+                </TouchableOpacity>
+                {news !== '' && <View style={styles.storyBox}><Text>{news}</Text></View>}
+            </View>
+        </ScrollView>
+    );
+};
+
+// --- Component: FAQScreen ---
+const FAQScreen = ({ navigate }) => {
+    const [question, setQuestion] = useState('');
+    const [answer, setAnswer] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
+
+    const handleAsk = async () => {
+        if(question.trim() === '') return;
+        setIsLoading(true);
+        const systemPrompt = "You are Hydrate AI, a helpful FAQ assistant for a water safety app. Answer the user's question clearly and concisely, as if it were part of a frequently asked questions section. The user is in Nigeria.";
+        const result = await callGemini(question, systemPrompt, true);
+        setAnswer(result);
+        setIsLoading(false);
+    };
+
+    return (
+        <ScrollView contentContainerStyle={styles.screen}>
+            <TouchableOpacity onPress={() => navigate('home')} style={styles.backButton}><Text style={styles.backButtonText}>← Home</Text></TouchableOpacity>
+            <Text style={styles.title}>Need Help?</Text>
+
+            <View style={styles.card}>
+                <Text style={styles.cardTitle}>Frequently Asked Questions</Text>
+                <Text style={styles.faqItem}>Q: How accurate is the water check?</Text>
+                <Text style={styles.faqAnswer}>A: This is a prototype. For real analysis, a professional kit is required. The full app would use your camera to analyze a test strip.</Text>
+                 <Text style={styles.faqItem}>Q: Is my data private?</Text>
+                <Text style={styles.faqAnswer}>A: Yes. All AI processing is done without storing personal information.</Text>
+            </View>
+            
+            <View style={styles.card}>
+                <Text style={styles.cardTitle}>Have another question?</Text>
+                <TextInput style={styles.textInput} placeholder="Ask anything about water..." value={question} onChangeText={setQuestion}/>
+                 <TouchableOpacity style={styles.button} onPress={handleAsk} disabled={isLoading}>
+                    {isLoading ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Ask AI</Text>}
+                </TouchableOpacity>
+                {answer !== '' && <View style={styles.storyBox}><Text>{answer}</Text></View>}
+            </View>
+        </ScrollView>
+    );
+};
+
+// --- Main App Component ---
+export default function App() {
+  const [currentScreen, setCurrentScreen] = useState('splash');
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setCurrentScreen('home');
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const renderScreen = () => {
+    switch (currentScreen) {
+      case 'splash':
+        return <SplashScreen />;
+      case 'home':
+        return <HomeScreen navigate={setCurrentScreen} />;
+      case 'waterCheck':
+        return <WaterCheckScreen navigate={setCurrentScreen} />;
+      case 'askAI':
+        return <AskAIScreen navigate={setCurrentScreen} />;
+      case 'teachChild':
+        return <TeachChildScreen navigate={setCurrentScreen} />;
+      case 'localResources':
+        return <LocalResourcesScreen navigate={setCurrentScreen} />;
+      case 'faq':
+        return <FAQScreen navigate={setCurrentScreen} />;
+      default:
+        return <HomeScreen navigate={setCurrentScreen} />;
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" />
+      {renderScreen()}
+    </SafeAreaView>
+  );
+}
+
+// --- Styles ---
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#F3F4F6',
+  },
+  screen: {
+    flexGrow: 1,
+    padding: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  splashContainer: {
+    backgroundColor: '#3B82F6',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 0,
+  },
+  splashBg: {
+    ...StyleSheet.absoluteFillObject,
+    width: '100%',
+    height: '100%',
+  },
+  splashContent: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    padding: 20,
+    borderRadius: 20,
+  },
+  logoContainer: {
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+    backgroundColor: '#1E40AF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 5,
+    elevation: 8,
+  },
+  logoText: {
+    fontSize: 36,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+  },
+  tagline: {
+    fontSize: 24,
+    color: '#1E3A8A',
+    fontWeight: '600',
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: 'bold',
+    color: '#1F2937',
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  subtitle: {
+    fontSize: 16,
+    color: '#6B7280',
+    marginBottom: 30,
+    textAlign: 'center',
+  },
+  button: {
+    backgroundColor: '#3B82F6',
+    paddingVertical: 15,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    width: '100%',
+    alignItems: 'center',
+    marginBottom: 15,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    elevation: 4,
+  },
+  buttonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  greenButton: {
+    backgroundColor: '#10B981',
+  },
+  purpleButton: {
+      backgroundColor: '#8B5CF6',
+      marginTop: 20,
+  },
+  lightButton: {
+    backgroundColor: '#E5E7EB',
+  },
+  lightButtonText: {
+    color: '#374151',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  backButton: {
+      position: 'absolute',
+      top: 15,
+      left: 15,
+      zIndex: 10,
+  },
+  backButtonText: {
+      fontSize: 16,
+      color: '#3B82F6',
+  },
+  card: {
+      backgroundColor: '#FFFFFF',
+      borderRadius: 12,
+      padding: 20,
+      width: '100%',
+      marginBottom: 20,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.1,
+      shadowRadius: 2,
+      elevation: 3,
+  },
+  resultsContainer: {
+      alignItems: 'center',
+  },
+  resultsPercentage: {
+      fontSize: 52,
+      fontWeight: 'bold',
+      color: '#10B981',
+  },
+  resultsText: {
+      fontSize: 20,
+      fontWeight: '600',
+      color: '#1F2937',
+      marginTop: 5,
+  },
+  resultsSubtext: {
+      fontSize: 14,
+      color: '#6B7280',
+      marginTop: 5,
+      textAlign: 'center',
+  },
+  explanationBox: {
+      backgroundColor: '#F3F4F6',
+      padding: 15,
+      borderRadius: 8,
+      marginTop: 20,
+  },
+  disclaimerBox: {
+      backgroundColor: '#FEF3C7',
+      padding: 15,
+      borderRadius: 8,
+      marginTop: 10,
+  },
+  disclaimerText: {
+      color: '#92400E',
+      textAlign: 'center',
+  },
+  chatContainer: {
+      flex: 1,
+      width: '100%',
+      backgroundColor: '#FFFFFF',
+      borderRadius: 12,
+      padding: 10,
+      marginBottom: 10,
+  },
+  chatBubble: {
+    padding: 12,
+    borderRadius: 18,
+    marginBottom: 10,
+    maxWidth: '80%',
+  },
+  userBubble: {
+    backgroundColor: '#3B82F6',
+    alignSelf: 'flex-end',
+  },
+  aiBubble: {
+    backgroundColor: '#E5E7EB',
+    alignSelf: 'flex-start',
+  },
+  userBubbleText: {
+    color: '#FFFFFF',
+  },
+  aiBubbleText: {
+    color: '#1F2937',
+  },
+  inputContainer: {
+    flexDirection: 'row',
+    width: '100%',
+  },
+  textInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 12,
+    padding: 12,
+    backgroundColor: '#FFFFFF',
+  },
+  sendButton: {
+    backgroundColor: '#3B82F6',
+    padding: 12,
+    borderRadius: 12,
+    marginLeft: 10,
+    justifyContent: 'center',
+  },
+  sendButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+  cardImage: {
+    width: '100%',
+    height: 150,
+    borderRadius: 8,
+    marginBottom: 15,
+  },
+  cardText: {
+    textAlign: 'center',
+    color: '#4B5563',
+    marginBottom: 15,
+  },
+  storyBox: {
+    backgroundColor: '#F0F9FF',
+    padding: 15,
+    borderRadius: 8,
+    marginTop: 15,
+  },
+  cardTitle: {
+      fontSize: 18,
+      fontWeight: '600',
+      marginBottom: 10,
+  },
+  faqItem: {
+      fontWeight: '500',
+      marginTop: 10,
+  },
+  faqAnswer: {
+      color: '#4B5563',
+      marginBottom: 5,
+  }
+});
